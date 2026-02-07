@@ -1,0 +1,72 @@
+x-logging: &default-logging
+  driver: 'json-file'
+  options: { max-size: '5m', max-file: '2' }
+
+services:
+  app:
+    image: cskim9410/wkout-svelte:release
+    container_name: workout-app
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Seoul
+    env_file:
+      - .env.app
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./uploads:/app/uploads
+      - ./logs/app:/app/logs
+    networks: [workout-network]
+    deploy:
+      resources:
+        limits: { memory: 512M, cpus: '1.0' }
+        reservations: { memory: 256M, cpus: '0.5' }
+    logging: *default-logging
+
+  workout-api:
+    image: cskim9410/workout-api:release
+    container_name: workout-api
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Seoul
+    env_file:
+      - .env.api
+    networks: [workout-network]
+    deploy:
+      resources:
+        limits: { memory: 256M, cpus: '0.5' }
+        reservations: { memory: 128M, cpus: '0.25' }
+    logging: *default-logging
+
+  nginx:
+    image: nginx:alpine
+    container_name: workout-nginx
+    restart: unless-stopped
+    depends_on:
+      - app
+      - workout-api
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/sites-available:/etc/nginx/sites-available:ro
+      - ./certbot-www:/var/www/certbot:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ./logs/nginx:/var/log/nginx
+    tmpfs:
+      - /var/cache/nginx:size=50m
+    networks: [workout-network]
+    healthcheck:
+      test: ['CMD', 'nginx', '-t']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *default-logging
+
+networks:
+  workout-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
